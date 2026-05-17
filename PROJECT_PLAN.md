@@ -18,7 +18,7 @@ There is exactly **one stop point**:
 |------------|------|-----|
 | **Task 14 — Final QA** | After Task 13 polish completes | Real-device verification. Only the user has access to physical Android hardware. |
 
-Outside this single point, Claude Code does not wait for `/next-task` invocations, does not ask "should I proceed", does not pause for sign-off. It loops: read → mini-plan → implement → validate.sh → commit → completion report → next task.
+Outside this single point, Claude Code does not wait for `/continue` invocations, does not ask "should I proceed", does not pause for sign-off. It loops: read → mini-plan → implement → verify acceptance → validate.sh → update STATUS.md → commit → completion summary → next task.
 
 If validate.sh fails 3× on the same root cause (per `CLAUDE.md` §2.4), Claude Code stops and asks for help — this is an exception condition, not a gate.
 
@@ -104,9 +104,11 @@ Empty repo → working Android project with all infrastructure (Gradle, Hilt, li
   - If writing the full custom lint detectors is high-effort, fallback per `docs/ARCHITECTURE.md` §10.1: write `scripts/perf-lint.sh` as regex-based pre-commit gate. Document the decision in `lint-checks/README.md`.
 - `scripts/validate.sh` — per `docs/ARCHITECTURE.md` §12.
 - `scripts/pre-commit-gate.sh` — runs ktfmt + detekt + perf-lint quickly before commit.
-- `.claude/commands/next-task.md` — slash-command that, when invoked, reads `PROJECT_PLAN.md`, identifies the next incomplete task, writes the mini-plan, starts implementation.
-- `.claude/agents/android-security-reviewer.md` — subagent that audits PRs for forbidden patterns (network code, AccessibilityService, etc.). Triggered by Claude Code on its own before each commit.
+- `.claude/commands/continue.md` — slash-command that, when invoked, reads `STATUS.md`, identifies the next incomplete task, writes the mini-plan to `.claude/plans/task-NN-plan.md`, starts implementation. Use this to resume after any interruption (turn end, session restart, days off).
+- `.claude/agents/android-security-reviewer.md` — subagent that audits forbidden patterns (network code, AccessibilityService, exposed receivers, etc.). **Explicitly invoked in Tasks 0, 5, 7, 11, 13** — see those tasks' Subagent sections. Not auto-triggered.
 - `.claude/skills/mascot-research/SKILL.md` — verbatim content from `docs/QUOTES_AND_MASCOT.md` §3.2.
+- `.claude/plans/` folder with `TEMPLATE.md` matching `CLAUDE.md` §Per-Task Workflow step 2. One `task-NN-plan.md` per task is written during workflow step 2.
+- `STATUS.md` (project root) — initial template with sections: "Last completed task", "validate.sh status", "Next task", "Open notes for next turn". Initial content after Task 0 commit: "Last: Task 0 — Project Bootstrap. validate.sh: green. Next: Task 1 — Overlay Foundation. Notes: [bootstrap-specific notes]."
 - `.gitignore` — standard Android + Kotlin (build outputs, `.idea`, `local.properties`) PLUS `.claude/settings.local.json` (personal Claude Code settings, **must not be committed** — contains `permissions.defaultMode: bypassPermissions` which is per-user, not project-wide). PLUS `.claude/.credentials.json`, `.kotlin/`, `app/build/`, `*.iml`, `.DS_Store`.
 - `OVERLAY_DECISION.md` — placeholder file in repo root, body: `"Pending. To be filled in Task 1."`.
 
@@ -123,6 +125,19 @@ Empty repo → working Android project with all infrastructure (Gradle, Hilt, li
 - [ ] `data_extraction_rules.xml` is wired (`android:dataExtractionRules="@xml/data_extraction_rules"`).
 - [ ] All 5 custom lint rules (or perf-lint.sh fallback) catch their respective antipatterns when tested against a synthetic violation.
 - [ ] `.claude/skills/mascot-research/SKILL.md` matches `docs/QUOTES_AND_MASCOT.md` §3.2 verbatim.
+- [ ] `.claude/commands/continue.md` exists and is invocable.
+- [ ] `.claude/plans/TEMPLATE.md` exists with structure matching `CLAUDE.md` §Per-Task Workflow step 2.
+- [ ] `STATUS.md` exists at project root with initial content (Last: Task 0, Next: Task 1).
+- [ ] `scripts/validate.sh` includes an APK-size check: builds release APK, fails if size > 8 MB (per `docs/PERFORMANCE_BUDGET.md` §1).
+- [ ] Custom Lint rule (or `scripts/perf-lint.sh` fallback) forbids `preferencesKey(`, `intPreferencesKey(`, `stringPreferencesKey(`, etc. outside `data/prefs/Keys.kt` — prevents silent DataStore key collisions.
+
+### Subagent Invocation
+After implementation, before `scripts/validate.sh`: invoke `android-security-reviewer` to audit:
+- AndroidManifest.xml (no INTERNET, no BIND_ACCESSIBILITY_SERVICE, FGS subtype correct, no over-exposed receivers)
+- All permission declarations match `docs/PERMISSIONS.md` §2
+- Gradle dependencies contain no networking libraries
+
+Report subagent findings in the task completion summary. Fix findings before commit.
 
 ### Unit Tests
 None yet — there's no domain logic.
@@ -313,6 +328,13 @@ The foreground service runs, polls UsageStats every 1.5 s (adaptive), detects tr
 - [ ] When user opens a tracked-app's package (simulated via test harness), `onTrackedAppOpened` callback fires.
 - [ ] validate.sh passes.
 
+### Subagent Invocation
+After implementation, before `scripts/validate.sh`: invoke `android-security-reviewer` to audit:
+- Service declaration: `android:exported="false"`, FGS type `specialUse` with correct subtype
+- Service does not bind/expose ContentProvider, Binder, or any other entry point
+- `PutitdownService` lifecycle (no leaks, proper stopForeground semantics)
+- No network calls or imports
+
 ### Unit Tests
 - `ForegroundAppDetectorTest` — per `docs/OVERLAY_AND_RELIABILITY.md` §9.
 
@@ -386,6 +408,13 @@ All BroadcastReceivers wired up: service auto-start on boot, service-restart on 
 - [ ] ForgiveReceiver consumes the forgive (writes `forgive_used_at_epoch_ms`, restores streak via `ForgiveManager`).
 - [ ] MidnightJobReceiver is scheduled with `setExactAndAllowWhileIdle` for the next 00:01.
 - [ ] validate.sh passes.
+
+### Subagent Invocation
+After implementation, before `scripts/validate.sh`: invoke `android-security-reviewer` to audit:
+- All manifest-declared receivers: `android:exported="false"` unless system broadcasts require otherwise (BOOT_COMPLETED requires exported=true with permission RECEIVE_BOOT_COMPLETED)
+- ForgiveReceiver: intent extras are validated/sanitized
+- No receiver exposes parcelables that could be spoofed by other apps
+- All Intent actions are explicit (no wildcards)
 
 ### Unit Tests
 - `WatchdogReceiverTest` — per `docs/OVERLAY_AND_RELIABILITY.md` §9.
@@ -462,7 +491,7 @@ Pick the v1 mascot character via the `mascot-research` skill, generate 6 state v
 - `app/src/main/assets/credits.md` — full attribution block.
 - `domain/mascot/MascotConfig.kt` — `MASCOT_CHAR_NAME` constant set to the chosen name (replaces placeholder from Task 3).
 - `ui/onboarding/Step1Welcome.kt` — replace placeholder with `mascot_<name>_happy.xml`.
-- In the task completion report: include the chosen character's source URL, license, name, and brief justification ("Why this one fit"). User reads this in the next /next-task invocation to understand what was picked.
+- In the task completion report: include the chosen character's source URL, license, name, and brief justification ("Why this one fit"). User reads this in the next `/continue` invocation to understand what was picked.
 
 ### Acceptance Criteria
 - [ ] All 6 SVGs exist in `res/drawable/` with the chosen character.
@@ -551,6 +580,13 @@ The three primary in-app screens, with proper navigation and the race-safe daily
 - [ ] Tracked Apps picker enforces soft cap of 10 (toast at attempt to select 11th), hard cap of 15.
 - [ ] validate.sh passes.
 
+### Subagent Invocation
+After implementation, before `scripts/validate.sh`: invoke `android-security-reviewer` to audit:
+- Tracked Apps picker: only uses `QUERY_ALL_PACKAGES` permission appropriately, doesn't leak package info externally
+- All Activities/Composables: no implicit Intents to other apps without user action
+- DailyLimitSlider race-safe pattern actually implemented per §5.3 (not just claimed)
+- No user-tracked data is written to logs or persistent stores outside the documented Room/DataStore keys
+
 ### Unit Tests
 - Pure-logic ViewModels that compute display state from preferences/DAOs. Specifically, the conditional Best display logic from `docs/STREAK_AND_FORGIVE.md` §6.2.
 - The race-safe slider is a Compose UI concern; per `docs/ARCHITECTURE.md` §11, Compose UI tests are out of scope. The pattern is verified by user in Task 14.
@@ -624,6 +660,17 @@ Splash screen, Material 3 theme finalization, dark mode verification, accessibil
 - [ ] Splash screen shows mascot icon during cold start (user verifies once).
 - [ ] No hardcoded user-visible strings in Kotlin code (lint catches if strict mode).
 - [ ] validate.sh passes.
+
+### Subagent Invocation
+After implementation, before `scripts/validate.sh`: invoke `android-security-reviewer` for a **final full audit** of the entire codebase:
+- Sweep for any added INTERNET / AccessibilityService / network code since Task 0
+- All exported components (Activities, Receivers, Services) reviewed for exposure surface
+- Manifest permissions reconciled against `docs/PERMISSIONS.md` §2 — no drift
+- DataStore keys all in `data/prefs/Keys.kt`, no orphans
+- No analytics SDKs, no telemetry imports, no third-party SDKs added since Task 0
+- Resource files: no embedded URLs, no telemetry IDs
+
+This is the gatekeeper before MVP. Fix any findings before commit.
 
 ### Unit Tests
 None — all visual.

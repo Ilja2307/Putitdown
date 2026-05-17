@@ -45,11 +45,13 @@ After Task 0 (bootstrap) runs, the layout extends with `app/` (Android module), 
 
 **"How does feature X work?"** → `docs/` — file name maps to the feature area.
 
-**"What is Claude Code currently doing?"** → `PROJECT_PLAN.md` — find the current task.
+**"What is Claude Code currently doing? / Where did we leave off?"** → `STATUS.md` at project root (created during Task 0). Single source of truth for resume state.
 
 **"How does Claude Code know how to work on this project?"** → `CLAUDE.md`.
 
 **"Why was decision Y made this way?"** → check the relevant `docs/` file. Most decisions are documented inline with their rationale.
+
+**"How do I resume Claude Code after a break?"** → in chat, type `/continue` (or paste "Read STATUS.md, continue with next task"). See `BOOTSTRAP_PROMPT.md` §5.
 
 ---
 

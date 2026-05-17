@@ -43,7 +43,11 @@ When a doc/task mentions "verify on real device" or similar: implement the code 
 
 ## Per-Task Workflow
 
-For each task in `PROJECT_PLAN.md`:
+For each task in `PROJECT_PLAN.md`, follow this 9-step loop. A task is **not done** until all 9 steps pass.
+
+**1. Read relevant docs** per §Reading Guide below.
+
+**2. Write mini-plan as file** at `.claude/plans/task-NN-plan.md` (not just chat):
 
 ```markdown
 ## Task N — [Name]
@@ -60,18 +64,31 @@ For each task in `PROJECT_PLAN.md`:
 ### Risks
 - [thing that might go wrong + mitigation]
 
-### Acceptance (from PROJECT_PLAN.md)
+### Acceptance Criteria (copy verbatim from PROJECT_PLAN.md)
 - [ ] [criterion 1]
+- [ ] [criterion 2]
 
 ### Stop conditions
 - I will stop and ask if: [specific scenarios]
 ```
 
-Post the mini-plan in chat first, then implement. After implementation: run `scripts/validate.sh`. If pass → commit → next task. Commit format: `task NN: brief description (max 60 chars)`. Body optional for non-obvious tradeoffs.
+Post a 3-sentence summary in chat. The file is the source of truth.
 
-After commit, write a brief task completion report (what was implemented, tests added, notes for future tasks, next task).
+**3. Implement** per the plan. Touch only files in scope (Principle 3).
 
-**YOU MUST run `scripts/validate.sh` before every commit.** No exceptions.
+**4. Verify each Acceptance Criterion explicitly.** For each `- [ ]` in the plan: change to `- [x]` AND state which file/function/test satisfies it. No pauschal "all met". This is the most important quality gate — `validate.sh` does NOT verify task-specific acceptance, only generic build/test/lint health.
+
+**5. Run `scripts/validate.sh`.** If fail: fix and re-run. Three failures on same root cause → stop and ask (per §Stop Conditions). **YOU MUST NOT modify `scripts/validate.sh`, `scripts/pre-commit-gate.sh`, or any Lint rule files to make tests pass.** That is a quality breach.
+
+**6. Update `STATUS.md`** at project root with: last completed task, validate.sh status, next task, open notes for next turn. This file is the resume-anchor — keep it accurate.
+
+**7. Commit.** Stage everything (plan file, implementation, STATUS.md, tests). Commit message format: `task NN: brief description (max 60 chars)`. Body optional for non-obvious tradeoffs. **YOU MUST run `scripts/validate.sh` green before every commit.**
+
+**8. Brief completion summary in chat** (3-5 sentences): what was implemented, tests count + status, any notes for future tasks.
+
+**9. Proceed to next task** unless a Tier-A stop condition triggered (§Stop Conditions).
+
+Subagents (in `.claude/agents/`) must be invoked when PROJECT_PLAN.md explicitly says so for that task — typically Tasks 0, 5, 7, 11, 13 invoke `android-security-reviewer`.
 
 ## Per-Task Reading Guide
 
@@ -121,6 +138,14 @@ Format: `ktfmt` (auto-fix via `./gradlew ktfmtFormat`). Imports: explicit, no wi
 // YOU MUST NEVER add AccessibilityService (BIND_ACCESSIBILITY_SERVICE).
 // Play Store policy lock-in. See docs/PLAY_STORE_RISKS.md §3 for history.
 
+// YOU MUST NEVER modify scripts/validate.sh, scripts/pre-commit-gate.sh, or any
+// custom Lint rule file to make a failing test pass. That is a quality-gate breach.
+// If validate.sh fails 3× on the same root cause, stop and ask the user. Loosening
+// the gate to claim "Task done" is the worst-case silent regression.
+
+// ❌ No @Ignore, @Disabled, or assumeTrue(false) annotations to skip tests.
+//    Tests are either passing, failing-and-being-fixed, or deleted with justification.
+//    Skipped tests accumulate to silent dead code.
 // ❌ No java.util.Date / Calendar / SimpleDateFormat. Use java.time. See docs/DATE_HANDLING.md.
 // ❌ No kapt. Use ksp.
 // ❌ No android.* imports in domain/. Layering rule. Enforced by custom lint.
@@ -130,6 +155,8 @@ Format: `ktfmt` (auto-fix via `./gradlew ktfmtFormat`). Imports: explicit, no wi
 // ❌ No Compose UI tests. Out of scope for v1 (see docs/ARCHITECTURE.md §11).
 // ❌ No String concat in service tick paths. Per-tick allocation. See docs/PERFORMANCE_BUDGET.md §3.2.
 // ❌ No "TODO: revisit in v2" comments without link to CONCEPT.md §9 roadmap.
+// ❌ No DataStore key declarations outside data/prefs/Keys.kt. Single source of truth
+//    prevents silent collisions. Custom lint enforces this.
 ```
 
 ## When You're Confused
